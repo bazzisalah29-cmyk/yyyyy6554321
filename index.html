@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>SATELLITE INTERCEPTOR v11.0</title>
+    <!-- مكتبة الرسوم المتحركة -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.2/gsap.min.js"></script>
+    <style>
+        :root { --neon: #00ff41; --danger: #ff0000; --sat-color: #00d9ff; }
+        body, html { margin: 0; padding: 0; background: #000; color: var(--neon); font-family: 'Courier New', monospace; height: 100%; overflow: hidden; }
+        
+        canvas { position: fixed; top: 0; left: 0; z-index: -1; opacity: 0.2; }
+
+        /* شاشة الدخول */
+        #login-screen {
+            position: fixed; inset: 0; background: #000; z-index: 10000;
+            display: flex; justify-content: center; align-items: center;
+        }
+        .login-card { border: 2px solid var(--neon); padding: 40px; background: rgba(0, 10, 0, 0.95); box-shadow: 0 0 30px var(--neon); text-align: center; border-radius: 10px; }
+        input#pass { background: #000; border: 1px solid var(--neon); color: var(--neon); padding: 15px; width: 250px; text-align: center; font-size: 20px; outline: none; margin-bottom: 20px; }
+        .btn-auth { background: var(--neon); color: #000; border: none; padding: 15px 30px; font-weight: bold; cursor: pointer; width: 100%; text-transform: uppercase; }
+
+        /* واجهة التيرمنال */
+        #app-interface { display: none; height: 100vh; flex-direction: column; position: relative; z-index: 10; }
+        
+        /* منطقة الرسوم المتحركة */
+        #visual-monitor { height: 45%; border-bottom: 2px solid var(--neon); display: flex; justify-content: center; align-items: center; background: rgba(0,20,0,0.4); position: relative; overflow: hidden; }
+        
+        /* رسم القمر الاصطناعي */
+        #satellite-display { display: none; position: relative; width: 200px; height: 200px; transform: scale(0); }
+        .sat-svg { width: 100%; height: 100%; fill: var(--sat-color); filter: drop-shadow(0 0 15px var(--sat-color)); }
+
+        /* أقواس التردد */
+        .frequency-arc {
+            position: absolute; border: 3px solid var(--sat-color); border-radius: 50%;
+            top: 50%; left: 50%; transform: translate(-50%, -50%);
+            opacity: 0; pointer-events: none;
+        }
+
+        #display-text { flex: 1; padding: 20px; overflow-y: auto; font-size: 14px; line-height: 1.6; text-shadow: 0 0 5px var(--neon); }
+
+        /* منطقة الإدخال */
+        .input-bar { display: flex; background: rgba(0,0,0,0.95); border-top: 1px solid var(--neon); padding: 15px; }
+        #cmd { background: transparent; border: none; color: var(--neon); flex: 1; font-size: 18px; outline: none; }
+        #enter-btn { background: var(--neon); color: #000; border: none; padding: 10px 25px; font-weight: bold; cursor: pointer; border-radius: 5px; }
+
+        /* وضع الخطر */
+        .emergency-active { background: #200 !important; animation: red-flash 0.4s infinite !important; }
+        @keyframes red-flash { 0% { background: #000; } 50% { background: #500; } 100% { background: #000; } }
+        .shake { animation: shake-screen 0.05s infinite; }
+        @keyframes shake-screen { 0% { transform: translate(3px, 3px); } 50% { transform: translate(-3px, -3px); } 100% { transform: translate(3px, 3px); } }
+
+        #danger-ui { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.96); z-index: 9000; flex-direction: column; align-items: center; justify-content: center; text-align: center; border: 15px solid var(--danger); }
+        #timer { font-size: 85px; font-weight: bold; color: var(--danger); text-shadow: 0 0 30px var(--danger); margin: 10px; }
+        .download-btn { background: var(--danger); color: white; padding: 20px; text-decoration: none; font-weight: bold; border: 2px solid white; margin: 10px; border-radius: 10px; width: 85%; animation: pulse 0.6s infinite; }
+        @keyframes pulse { 0% { transform: scale(1); } 50% { transform: scale(1.03); } 100% { transform: scale(1); } }
+    </style>
+</head>
+<body id="main-body">
+
+<canvas id="matrix"></canvas>
+
+<!-- شاشة الدخول -->
+<div id="login-screen">
+    <div class="login-card">
+        <h1 style="color: white; margin-bottom: 5px;">CORE INTERFACE</h1>
+        <p style="color: #00ff41; font-size: 12px; margin-bottom: 20px;"></p>
+        <input type="password" id="pass" placeholder="ACCESS CODE">
+        <button class="btn-auth" onclick="startSystem()">AUTHORIZE SYSTEM</button>
+    </div>
+</div>
+
+<!-- الواجهة الرئيسية -->
+<div id="app-interface">
+    <div id="visual-monitor">
+        <div id="status-tag" style="position: absolute; top: 10px; left: 10px; font-size: 11px; color: yellow; z-index: 100;">UPLINK STATUS: WAITING...</div>
+        
+        <!-- القمر الاصطناعي -->
+        <div id="satellite-display">
+            <!-- أيقونة القمر الاصطناعي التقنية -->
+            <svg class="sat-svg" viewBox="0 0 64 64">
+                <path d="M42,12l-6.6,6.6l4.2,4.2L46.2,16L42,12z M28.4,25.6L22,32l4.2,4.2l6.4-6.4L28.4,25.6z M12,42l4.2,4.2l6.6-6.6L18.6,35.4 L12,42z M46.2,35.4l-6.6,6.6L43.8,46.2L50.4,40L46.2,35.4z M32,4c-15.5,0-28,12.5-28,28s12.5,28,28,28s28-12.5,28-28S47.5,4,32,4z M32,54c-12.1,0-22-9.9-22-22s9.9-22,22-22s22,9.9,22,22S44.1,54,32,54z M32,20c-6.6,0-12,5.4-12,12s5.4,12,12,12s12-5.4,12-12 S38.6,20,32,20z M32,38c-3.3,0-6-2.7-6-6s2.7-6,6-6s6,2.7,6,6S35.3,38,32,38z"/>
+            </svg>
+            <!-- حاوية الأقواس -->
+            <div id="arc-container"></div>
+        </div>
+    </div>
+
+    <div id="display-text">
+        <div style="color: #fff;">> [SECURE LINK INITIALIZED]</div>
+        <div>> بانتظار أوامر الاختراق للوصول إلى الإنترنت المجاني...</div>
+    </div>
+
+    <div class="input-bar">
+        <span style="margin-left:10px;">NASA@HACK:~$ </span>
+        <input type="text" id="cmd" placeholder="Enter Command..." autocomplete="off">
+        <button id="enter-btn" onclick="handleInput()">EXECUTE ↵</button>
+    </div>
+</div>
+
+<!-- شاشة الرعب -->
+<div id="danger-ui" class="danger-ui">
+    <h1 style="color: white; margin: 0;">⚠️ INTRUSION DETECTED ⚠️</h1>
+    <p style="color: #ffaaaa; font-size: 18px; padding: 0 10px;">سينقطع اتصالك بلقمر الإصطناعي في غضون .... !</p>
+    <div id="timer">07:00</div>
+    <p style="color: yellow; font-weight: bold;">يخبرك هاتفك : Infinix Smart
+
+7 ....
+        
+  ًبسرعة ! قم بتثبيت هاذه الططبيقات للحفاض على اتصالك بلقمر الاصطناعي
+  
+  
+  
+  كود ​بروتوكول القمر الحر : 
+        41.214.140.4:53 </p>
+    <a href="https://play.google.com/store/apps/details?id=com.newtoolsworks.linklayer" class="download-btn">تثبيت درع الحماية (LinkLayer)</a>
+    <a href="https://play.google.com/store/apps/details?id=com.anonytun.android" class="download-btn">تثبيت مشفر الموقع (AnonyTun)</a>
+</div>
+
+<script>
+    let stage = 0;
+    let timeLeft = 7 * 60;
+    let audioCtx, alarmOsc;
+
+    // خلفية الماتريكس
+    const canvas = document.getElementById('matrix');
+    const ctx = canvas.getContext('2d');
+    canvas.width = window.innerWidth; canvas.height = window.innerHeight;
+    const chars = "0123456789ABCDEF@#$%&";
+    const fontSize = 15;
+    const drops = Array(Math.floor(canvas.width / fontSize)).fill(1);
+    function drawMatrix() {
+        ctx.fillStyle = "rgba(0, 0, 0, 0.05)"; ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = "#00ff41"; ctx.font = fontSize + "px monospace";
+        drops.forEach((y, i) => {
+            const text = chars[Math.floor(Math.random() * chars.length)];
+            ctx.fillText(text, i * fontSize, y * fontSize);
+            if (y * fontSize > canvas.height && Math.random() > 0.975) drops[i] = 0;
+            drops[i]++;
+        });
+    }
+    setInterval(drawMatrix, 50);
+
+    function startSystem() {
+        if (document.getElementById('pass').value.toUpperCase() === 'NASAZIB') {
+            document.getElementById('login-screen').style.display = 'none';
+            document.getElementById('app-interface').style.display = 'flex';
+            audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            document.getElementById('cmd').focus();
+        } else { alert("WRONG ACCESS CODE!"); }
+    }
+
+    function handleInput() {
+        const cmd = document.getElementById('cmd');
+        if (!cmd.value) return;
+        printText(`> <span style="color:#fff">${cmd.value}</span>`);
+        cmd.value = '';
+        stage++;
+        process();
+    }
+
+    function printText(txt) {
+        const div = document.createElement('div'); div.innerHTML = txt;
+        const display = document.getElementById('display-text');
+        display.appendChild(div); display.scrollTop = display.scrollHeight;
+    }
+
+    async function process() {
+        const status = document.getElementById('status-tag');
+        if (stage === 1) {
+            status.innerText = "UPLINK STATUS: SCANNING FREQUENCIES...";
+            printText("جاري البحث عن ثغرة في طبقة الأوزون الصناعية...");
+            await wait(2000);
+            printText("تم العثور على التردد. أدخل الأمر الثاني للربط البصري...");
+        } else if (stage === 2) {
+            status.innerText = "UPLINK STATUS: SATELLITE LOCKED";
+            // إظهار القمر الاصطناعي بحركة GSAP
+            const sat = document.getElementById('satellite-display');
+            sat.style.display = 'block';
+            gsap.to(sat, { scale: 1, duration: 1, ease: "back.out(1.7)" });
+            startArcs(); // بدء أقواس التردد
+            printText("تم تحديد موقع القمر Starlink-V2. جاري كسر التشفير...");
+            await wait(3000);
+            printText("القمر جاهز لبث البيانات. أدخل الأمر الأخير لتفعيل الإنترنت!");
+        } else if (stage >= 3) {
+            status.innerText = "UPLINK STATUS: HIJACKED!";
+            printText("<div style='background:green; color:white; padding:10px;'>نجاح! تم تحويل مسار البيانات. السرعة: 3.2 Gbps</div>");
+            await wait(2500);
+            triggerDanger();
+        }
+    }
+
+    // وظيفة أقواس التردد (Arcs)
+    function startArcs() {
+        const container = document.getElementById('arc-container');
+        setInterval(() => {
+            const arc = document.createElement('div');
+            arc.className = 'frequency-arc';
+            container.appendChild(arc);
+            // حركة القوس: يخرج من المركز، يكبر، يتلاشى
+            gsap.fromTo(arc, { width: 10, height: 10, opacity: 1 }, {
+                width: 400, height: 400, opacity: 0, duration: 2.5, ease: "power1.out",
+                onComplete: () => arc.remove()
+            });
+        }, 800);
+    }
+
+    function triggerDanger() {
+        document.getElementById('main-body').classList.add('emergency-active', 'shake');
+        document.getElementById('danger-ui').style.display = 'flex';
+        playAlarm();
+        const countdown = setInterval(() => {
+            let m = Math.floor(timeLeft / 60); let s = timeLeft % 60;
+            document.getElementById('timer').innerText = `${m.toString().padStart(2,'0')}:${s.toString().padStart(2,'0')}`;
+            if (timeLeft <= 0) clearInterval(countdown); else timeLeft--;
+        }, 1000);
+    }
+
+    function playAlarm() {
+        if (!audioCtx) return;
+        const osc = audioCtx.createOscillator(); const gain = audioCtx.createGain();
+        osc.type = 'sawtooth'; osc.connect(gain); gain.connect(audioCtx.destination);
+        setInterval(() => {
+            osc.frequency.setValueAtTime(700, audioCtx.currentTime);
+            osc.frequency.exponentialRampToValueAtTime(1300, audioCtx.currentTime + 0.5);
+        }, 600);
+        osc.start();
+        window.activeOsc = osc;
+    }
+
+    // الإيقاف السري
+    let pressTimer;
+    window.onmousedown = window.ontouchstart = () => pressTimer = setTimeout(() => {
+        if(window.activeOsc) {
+            window.activeOsc.stop();
+            document.getElementById('main-body').classList.remove('emergency-active', 'shake');
+            alert("SECURITY BYPASS: SYSTEM STABILIZED");
+        }
+    }, 4000);
+    window.onmouseup = window.ontouchend = () => clearTimeout(pressTimer);
+
+    function wait(ms) { return new Promise(r => setTimeout(r, ms)); }
+    document.getElementById('cmd').addEventListener('keypress', (e) => { if(e.key === 'Enter') handleInput(); });
+</script>
+</body>
+</html>
